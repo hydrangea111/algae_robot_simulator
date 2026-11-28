@@ -176,6 +176,7 @@ window.__toggleTheme=function(){var n=r.dataset.theme==='dark'?'light':'dark';tr
     <div class="row"><span>TARGET</span><b id="targetLabel">--</b></div>
     <div class="row"><span>ALGAE LEFT</span><b id="algaeLeftLabel">--</b></div>
     <div class="row"><span>CAPTURED</span><b id="capturedLabel" class="hot">0</b></div>
+    <div class="row"><span>BIO-LOAD</span><b id="loadLabel" class="hot">0%</b></div>
     <hr class="opt">
     <div class="row opt"><span>MISSION TIME</span><b id="timeLabel">00:00</b></div>
     <div class="row opt"><span>DISTANCE</span><b id="distLabel">0.0 m</b></div>
@@ -437,29 +438,11 @@ floor.position.y = -1.4;
 scene.add(floor);
 
 // ============================================================
-// 작업 영역 경계: 홀로그램 벽 (로봇 껍질까지 포함되는 반경)
+// 연못 / 로봇 크기 상수 (레이더 스케일에도 쓴다)
 // ============================================================
 const POND_R = 15.5;
 const SHELL_R = 2.6;
 const WALL_R = POND_R + SHELL_R;
-const wallMat = new THREE.ShaderMaterial({
-  uniforms:{ uTime:waterUniforms.uTime },
-  transparent:true, depthWrite:false, side:THREE.DoubleSide, blending:THREE.AdditiveBlending,
-  vertexShader:`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-  fragmentShader:`
-    uniform float uTime; varying vec2 vUv;
-    void main(){
-      float v = vUv.y;
-      float a = pow(1.0-v, 1.6) * 0.22 * (0.55 + 0.45*sin(vUv.x*6.2831853*72.0 - uTime*0.8));
-      a += smoothstep(0.95, 1.0, v) * 0.55;
-      a += smoothstep(0.06, 0.0, v) * 0.15;
-      gl_FragColor = vec4(0.31, 0.82, 0.77, a);
-    }`
-});
-const wall = new THREE.Mesh(new THREE.CylinderGeometry(WALL_R, WALL_R, 1.0, 160, 1, true), wallMat);
-wall.position.y = 0.45;
-wall.renderOrder = 2;
-scene.add(wall);
 
 // ============================================================
 // 공용 텍스처 / 이펙트 풀
@@ -894,6 +877,7 @@ const modeLabel = document.getElementById('modeLabel');
 const targetLabel = document.getElementById('targetLabel');
 const algaeLeftLabel = document.getElementById('algaeLeftLabel');
 const capturedLabel = document.getElementById('capturedLabel');
+const loadLabel = document.getElementById('loadLabel');
 const timeLabel = document.getElementById('timeLabel');
 const distLabel = document.getElementById('distLabel');
 const spdLabel = document.getElementById('spdLabel');
@@ -960,6 +944,28 @@ function updateAlgae(dt, robotX, robotZ){
     }
   }
   return idleCount;
+}
+
+// ---- 녹조를 먹을수록 로봇 전체가 초록으로 물든다 ----
+// 흡착 GREEN_FULL 번이면 완전히 물든다. 색은 목표값을 부드럽게 따라간다.
+const GREEN_FULL = 20;
+const tintList = [];
+function addTint(mat, prop, greenHex){
+  tintList.push({ c: mat[prop], base: mat[prop].clone(), green: new THREE.Color(greenHex) });
+}
+addTint(shellMat,'color',0x8fe89a);
+addTint(cupMat,'color',0x4aa82e);   addTint(cupMat,'emissive',0x3fbf24);
+addTint(frameMat,'color',0x4fa05a); addTint(forkMat,'color',0x2f7a3a);
+addTint(hubMat,'color',0x3f9a4a);   addTint(hubMat,'emissive',0x0e3a14);
+addTint(hubRingMat,'emissive',0xa3e635);
+addTint(massMat,'emissive',0x2a7a1c);
+addTint(glow.material,'color',0xa3ff7a);
+let greenShown = 0;
+function updateGreen(dt){
+  const goal = Math.min(1, captured / GREEN_FULL);
+  greenShown += (goal - greenShown) * Math.min(1, dt*1.5);
+  for(const t of tintList) t.c.lerpColors(t.base, t.green, greenShown);
+  shellMat.opacity = 0.2 + 0.16*greenShown;
 }
 
 // ---- 레이더 / 그래프 ----
@@ -1136,6 +1142,7 @@ function frame(rawDt, render){
   glow.position.set(robotPos.x, waterHeight(robotPos.x, robotPos.z, simTime)+0.09, robotPos.z);
   glow.material.opacity = 0.75 + 0.25*Math.sin(simTime*2.2);
   hubRingMat.emissiveIntensity = 1.0 + 0.7*Math.sin(simTime*4);
+  updateGreen(rawDt);
 
   // ---- 타겟 조준선 / 조준 브래킷 ----
   if(targetAlgae){
@@ -1188,6 +1195,7 @@ function frame(rawDt, render){
   if(hudClock > 0.1){
     hudClock = 0;
     capturedLabel.textContent = captured;
+    loadLabel.textContent = Math.round(Math.min(1, captured/GREEN_FULL)*100) + '%';
     timeLabel.textContent = fmtTime(simTime);
     distLabel.textContent = distance.toFixed(1) + ' m';
     spdLabel.textContent = linearSpeed.toFixed(2) + ' m/s';
