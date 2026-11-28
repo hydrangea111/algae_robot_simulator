@@ -8,10 +8,13 @@
 <title>ALGA-ROVER // 수면 녹조 탐색 및 흡착 시뮬레이션</title>
 <style>
   :root{
-    --bg-deep:#081a1e;
+    --bg-deep:#06161a;
     --cyan:#4fd1c5;
+    --lime:#a3e635;
+    --amber:#fbbf24;
     --text-hi:#e7f3f2;
     --text-dim:#7fa8a5;
+    --line:rgba(79,209,197,0.24);
     --font-mono: 'SFMono-Regular', Consolas, 'Roboto Mono', ui-monospace, monospace;
   }
   *{ box-sizing:border-box; }
@@ -23,31 +26,124 @@
     color:var(--text-hi);
   }
   #app{ position:relative; width:100vw; height:100vh; }
-  canvas#scene{ position:absolute; inset:0; display:block; }
+  canvas#scene{ position:absolute; inset:0; display:block; cursor:grab; }
+  canvas#scene:active{ cursor:grabbing; }
+  #vignette{
+    position:absolute; inset:0; z-index:2; pointer-events:none;
+    background:radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(2,10,14,0.55) 100%);
+  }
 
-  #speedPanel{
-    position:absolute; z-index:6; bottom:22px; left:50%; transform:translateX(-50%);
-    display:flex; flex-direction:column; align-items:center; gap:6px;
-    background:rgba(8,26,30,0.55); border:1px solid rgba(79,209,197,0.28);
-    padding:10px 22px; backdrop-filter: blur(2px);
+  .panel{
+    position:absolute; z-index:6;
+    background:rgba(6,22,26,0.58);
+    border:1px solid var(--line);
+    -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+    animation:boot .7s ease-out both;
   }
-  #speedPanel label{ font-size:10px; letter-spacing:0.1em; color:var(--text-dim); }
-  #speedVal{ color:var(--cyan); }
-  input[type=range]{
-    -webkit-appearance:none; width:200px; height:2px; background:rgba(79,209,197,0.28); outline:none;
+  .panel::before,.panel::after{
+    content:""; position:absolute; width:10px; height:10px; pointer-events:none;
+    border:2px solid var(--cyan);
   }
-  input[type=range]::-webkit-slider-thumb{
-    -webkit-appearance:none; width:11px; height:11px; border-radius:50%;
-    background:var(--cyan); cursor:pointer; box-shadow:0 0 5px var(--cyan);
+  .panel::before{ top:-1px; left:-1px; border-right:0; border-bottom:0; }
+  .panel::after{ bottom:-1px; right:-1px; border-left:0; border-top:0; }
+  @keyframes boot{ from{ opacity:0; transform:translateY(-6px); } to{ opacity:1; transform:none; } }
+
+  #brand{
+    position:absolute; z-index:6; top:16px; left:18px; pointer-events:none;
+    animation:boot .6s ease-out both;
   }
+  #brand .logo{
+    font-size:26px; font-weight:800; letter-spacing:0.22em; line-height:1;
+    color:var(--text-hi); text-shadow:0 0 18px rgba(79,209,197,0.55);
+  }
+  #brand .logo span{ color:var(--cyan); }
+  #brand .sub{ margin-top:7px; font-size:10px; letter-spacing:0.14em; color:var(--text-dim); }
+  #brand .dot{
+    display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:7px;
+    background:var(--lime); box-shadow:0 0 8px var(--lime); animation:blink 1.4s ease-in-out infinite;
+  }
+  @keyframes blink{ 50%{ opacity:.25; } }
 
   #statusPanel{
-    position:absolute; z-index:6; top:18px; left:18px;
-    background:rgba(8,26,30,0.55); border:1px solid rgba(79,209,197,0.28);
-    padding:9px 14px; font-size:10.5px; letter-spacing:0.06em; color:var(--text-dim);
-    line-height:1.7;
+    top:76px; left:18px; width:236px; padding:11px 14px 10px;
+    font-size:10.5px; letter-spacing:0.07em; color:var(--text-dim); line-height:1.75;
+    animation-delay:.1s;
   }
-  #statusPanel b{ color:var(--cyan); font-weight:600; }
+  #statusPanel .row{ display:flex; justify-content:space-between; gap:10px; }
+  #statusPanel b{ color:var(--cyan); font-weight:600; font-variant-numeric:tabular-nums; }
+  #statusPanel b.hot{ color:var(--lime); }
+  #statusPanel hr{ border:0; border-top:1px dashed var(--line); margin:7px 0; }
+  #statusPanel .cap{ font-size:9px; letter-spacing:0.14em; opacity:.8; margin-bottom:3px; display:flex; justify-content:space-between; }
+  canvas#spark{ width:100%; height:36px; display:block; }
+
+  #radarPanel{ top:18px; right:18px; padding:8px 8px 6px; animation-delay:.2s; }
+  #radarPanel canvas{ width:168px; height:168px; display:block; }
+  #radarPanel .cap{ font-size:9px; letter-spacing:0.18em; color:var(--text-dim); text-align:center; margin-top:5px; }
+
+  #log{
+    position:absolute; z-index:6; left:18px; bottom:22px; width:310px;
+    font-size:10.5px; letter-spacing:0.05em; line-height:1.65; pointer-events:none;
+    display:flex; flex-direction:column; justify-content:flex-end;
+  }
+  #log .ev{
+    color:var(--text-dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    animation:evIn .45s ease-out both;
+    text-shadow:0 1px 6px rgba(0,0,0,.7);
+  }
+  #log .ev.good{ color:var(--lime); }
+  #log .ev.info{ color:var(--cyan); }
+  #log .ev.warn{ color:var(--amber); }
+  #log .ev:nth-last-child(n+4){ opacity:.55; }
+  #log .ev:nth-last-child(n+5){ opacity:.28; }
+  @keyframes evIn{ from{ opacity:0; transform:translateX(-10px); } }
+
+  #speedPanel{
+    bottom:22px; left:50%; transform:translateX(-50%);
+    display:flex; flex-direction:column; align-items:center; gap:9px;
+    padding:10px 20px 11px; animation-delay:.3s;
+  }
+  #speedPanel label{ font-size:10px; letter-spacing:0.12em; color:var(--text-dim); }
+  #speedVal{ color:var(--cyan); }
+  input[type=range]{
+    -webkit-appearance:none; appearance:none; width:210px; height:2px; background:rgba(79,209,197,0.28); outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none; width:12px; height:12px; border-radius:50%;
+    background:var(--cyan); cursor:pointer; box-shadow:0 0 8px var(--cyan);
+  }
+  input[type=range]::-moz-range-thumb{
+    width:12px; height:12px; border-radius:50%; border:0;
+    background:var(--cyan); cursor:pointer; box-shadow:0 0 8px var(--cyan);
+  }
+  .btns{ display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
+  .btn{
+    font:inherit; font-size:9.5px; letter-spacing:0.14em; color:var(--text-dim);
+    background:transparent; border:1px solid var(--line); padding:5px 10px; cursor:pointer;
+    transition:color .15s, border-color .15s, background .15s, box-shadow .15s;
+  }
+  .btn:hover{ color:var(--text-hi); border-color:var(--cyan); }
+  .btn.on{ color:#04161a; background:var(--cyan); border-color:var(--cyan); box-shadow:0 0 12px rgba(79,209,197,.55); }
+  .btn kbd{ font:inherit; opacity:.6; margin-right:5px; }
+
+  #fatal{
+    position:absolute; inset:0; z-index:20; display:none; align-items:center; justify-content:center;
+    text-align:center; padding:24px; font-size:13px; letter-spacing:0.06em; color:var(--amber); line-height:1.8;
+  }
+
+  @media (max-width:700px){
+    #brand .logo{ font-size:17px; }
+    #brand .sub{ font-size:8.5px; }
+    #statusPanel{ top:58px; left:10px; width:176px; padding:8px 10px; font-size:9.5px; }
+    #statusPanel .opt{ display:none; }
+    #radarPanel{ top:10px; right:10px; padding:5px 5px 4px; }
+    #radarPanel canvas{ width:104px; height:104px; }
+    #radarPanel .cap{ display:none; }
+    #log{ display:none; }
+    #speedPanel{ bottom:14px; padding:8px 12px 9px; }
+    input[type=range]{ width:160px; }
+    .btn{ padding:5px 8px; }
+    .btn kbd{ display:none; }
+  }
 </style>
 <style>
 html[data-theme="light"]{background:#000;filter:invert(1) hue-rotate(180deg)}
@@ -59,7 +155,7 @@ html[data-theme="light"] img,html[data-theme="light"] video,html[data-theme="lig
 </style>
 <script>
 (function(){var r=document.documentElement,m=matchMedia('(prefers-color-scheme: dark)');
-function saved(){try{var s=localStorage.getItem('theme');return s==='light'||s==='dark'?s:null}catch(e){return null}}
+function saved(){try{var q=new URLSearchParams(location.search).get('theme');if(q==='light'||q==='dark')return q;var s=localStorage.getItem('theme');return s==='light'||s==='dark'?s:null}catch(e){return null}}
 function apply(){r.dataset.theme=saved()||(m.matches?'dark':'light')}
 apply();m.addEventListener('change',apply);
 window.__toggleTheme=function(){var n=r.dataset.theme==='dark'?'light':'dark';try{localStorage.setItem('theme',n)}catch(e){}r.dataset.theme=n}})();
@@ -68,35 +164,83 @@ window.__toggleTheme=function(){var n=r.dataset.theme==='dark'?'light':'dark';tr
 <body>
 <div id="app">
   <canvas id="scene"></canvas>
-  <div id="statusPanel">
-    MODE <b id="modeLabel">SEEKING</b><br>
-    TARGET <b id="targetLabel">--</b><br>
-    ALGAE LEFT <b id="algaeLeftLabel">--</b>
+  <div id="vignette"></div>
+
+  <div id="brand">
+    <div class="logo">ALGA<span>-</span>ROVER</div>
+    <div class="sub"><i class="dot"></i>LIVE SIM &middot; 수면 녹조 탐색 &middot; 흡착</div>
   </div>
-  <div id="speedPanel">
+
+  <div id="statusPanel" class="panel">
+    <div class="row"><span>MODE</span><b id="modeLabel">SEEKING</b></div>
+    <div class="row"><span>TARGET</span><b id="targetLabel">--</b></div>
+    <div class="row"><span>ALGAE LEFT</span><b id="algaeLeftLabel">--</b></div>
+    <div class="row"><span>CAPTURED</span><b id="capturedLabel" class="hot">0</b></div>
+    <hr class="opt">
+    <div class="row opt"><span>MISSION TIME</span><b id="timeLabel">00:00</b></div>
+    <div class="row opt"><span>DISTANCE</span><b id="distLabel">0.0 m</b></div>
+    <div class="row opt"><span>GROUND SPEED</span><b id="spdLabel">0.00 m/s</b></div>
+    <div class="row opt"><span>HEADING</span><b id="hdgLabel">000&deg;</b></div>
+    <hr class="opt">
+    <div class="opt">
+      <div class="cap"><span>PENDULUM SWING</span><b id="leanLabel">0.0&deg;</b></div>
+      <canvas id="spark" width="440" height="72"></canvas>
+    </div>
+  </div>
+
+  <div id="radarPanel" class="panel">
+    <canvas id="radar"></canvas>
+    <div class="cap">SONAR</div>
+  </div>
+
+  <div id="log"></div>
+
+  <div id="speedPanel" class="panel">
     <label>SPEED <span id="speedVal">1.0x</span></label>
     <input type="range" id="speedSlider" min="0.3" max="2.5" step="0.1" value="1.0">
+    <div class="btns">
+      <button class="btn on" data-cam="chase" title="로봇 뒤를 따라가는 시점"><kbd>1</kbd>CHASE</button>
+      <button class="btn" data-cam="orbit" title="로봇 주위를 천천히 도는 시점"><kbd>2</kbd>ORBIT</button>
+      <button class="btn" data-cam="top" title="연못 전체를 내려다보는 시점"><kbd>3</kbd>TOP</button>
+      <button class="btn" id="pauseBtn" title="일시정지 / 재생"><kbd>SPACE</kbd><span id="pauseTxt">PAUSE</span></button>
+    </div>
   </div>
+
+  <div id="fatal"></div>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (function(){
 
+function fatal(msg){
+  const f = document.getElementById('fatal');
+  f.textContent = msg; f.style.display = 'flex';
+}
+if(!window.THREE){ fatal('three.js 를 불러오지 못했어요. 인터넷 연결을 확인한 뒤 새로고침 해주세요.'); return; }
+
 const canvas = document.getElementById('scene');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+let renderer;
+try{
+  renderer = new THREE.WebGLRenderer({ canvas, antialias:true });
+}catch(e){
+  fatal('이 브라우저에서 WebGL 을 쓸 수 없어요.'); return;
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-const bgColor = 0x081a1e;
-renderer.setClearColor(bgColor, 1);
+const HORIZON = 0x14505a;
+renderer.setClearColor(HORIZON, 1);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(bgColor, 20, 50);
+scene.fog = new THREE.Fog(HORIZON, 28, 95);
 
-const mainCamera = new THREE.PerspectiveCamera(46, 1, 0.1, 200);
+const mainCamera = new THREE.PerspectiveCamera(46, 1, 0.1, 220);
+
+// 달빛(주광) 방향: 조명 / 하늘 / 물 반사가 모두 같은 방향을 쓴다
+const SUN_DIR = new THREE.Vector3(0.55, 0.42, 0.72).normalize();
 
 scene.add(new THREE.HemisphereLight(0x8fd8ff, 0x0a2a24, 0.6));
 const sun = new THREE.DirectionalLight(0xfff2d0, 1.1);
-sun.position.set(10, 18, 9);
+sun.position.copy(SUN_DIR).multiplyScalar(25);
 scene.add(sun);
 const fill = new THREE.DirectionalLight(0x4fd1c5, 0.3);
 fill.position.set(-8, 5, -9);
@@ -105,11 +249,60 @@ const rimLight = new THREE.PointLight(0xbfe9ff, 0.5, 8);
 rimLight.position.set(0, 0.5, -2);
 scene.add(rimLight);
 
+// ============================================================
+// 하늘 돔 (그라데이션 + 별 + 달빛 글로우). 지평선 색 = 안개 색이라 물이 자연스럽게 이어진다.
+// ============================================================
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(150, 32, 16),
+  new THREE.ShaderMaterial({
+    side:THREE.BackSide, depthWrite:false, fog:false,
+    uniforms:{
+      uTop:{ value:new THREE.Color(0x030b14) },
+      uMid:{ value:new THREE.Color(0x0a2c3a) },
+      uHor:{ value:new THREE.Color(HORIZON) },
+      uSun:{ value:SUN_DIR.clone() }
+    },
+    vertexShader:`
+      varying vec3 vDir;
+      void main(){
+        vDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0);
+      }`,
+    fragmentShader:`
+      uniform vec3 uTop; uniform vec3 uMid; uniform vec3 uHor; uniform vec3 uSun;
+      varying vec3 vDir;
+      float hash(vec3 p){ p = fract(p*0.3183099 + 0.1); p *= 17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+      void main(){
+        vec3 d = normalize(vDir);
+        float y = max(d.y, 0.0);
+        vec3 c = mix(uHor, uMid, smoothstep(0.0, 0.22, y));
+        c = mix(c, uTop, smoothstep(0.15, 0.8, y));
+        float s = max(dot(d, normalize(uSun)), 0.0);
+        c += vec3(1.0,0.84,0.6) * (pow(s,700.0)*1.4 + pow(s,14.0)*0.2);
+        float st = step(0.9982, hash(floor(d*420.0)));
+        c += vec3(st) * smoothstep(0.22, 0.7, y) * 0.85;
+        gl_FragColor = vec4(c, 1.0);
+      }`
+  })
+);
+sky.renderOrder = -1;
+scene.add(sky);
+
+// ============================================================
+// 카메라 (추적 / 궤도 / 탑뷰)
+// ============================================================
 const camTarget = new THREE.Vector3(0, 1.0, 0);
-let camRadius = 11.5, camPhi = Math.PI*0.40;
+const CAM_PRESETS = {
+  chase:{ phi:Math.PI*0.40, radius:11.5 },
+  orbit:{ phi:Math.PI*0.30, radius:15 },
+  top:  { phi:0.12,         radius:44 }
+};
+let camRadius = CAM_PRESETS.chase.radius, camPhi = CAM_PRESETS.chase.phi;
+let goalPhi = camPhi, goalRadius = camRadius, presetT = 0;
+let camMode = 'chase';
 let camThetaAuto = 0;
 let camInit = false;
-let dragging = false, lastY=0;
+let dragging = false, lastX = 0, lastY = 0;
 
 function updateCamera(){
   const sinPhi = Math.sin(camPhi);
@@ -119,85 +312,120 @@ function updateCamera(){
     camTarget.z + camRadius*sinPhi*Math.cos(camThetaAuto)
   );
   mainCamera.lookAt(camTarget);
+  sky.position.copy(mainCamera.position);
 }
 
-canvas.addEventListener('pointerdown', e=>{ dragging=true; lastY=e.clientY; });
+canvas.addEventListener('pointerdown', e=>{ dragging=true; lastX=e.clientX; lastY=e.clientY; presetT=0; });
 window.addEventListener('pointerup', ()=> dragging=false);
 window.addEventListener('pointermove', e=>{
   if(!dragging) return;
-  const dy = e.clientY-lastY;
-  lastY=e.clientY;
+  const dx = e.clientX-lastX, dy = e.clientY-lastY;
+  lastX=e.clientX; lastY=e.clientY;
   camPhi -= dy*0.0045;
   camPhi = Math.max(0.12, Math.min(Math.PI*0.49, camPhi));
+  if(camMode!=='chase') camThetaAuto -= dx*0.006;  // 추적 시점은 로봇 뒤로 자동 정렬
 });
 canvas.addEventListener('wheel', e=>{
   e.preventDefault();
+  presetT = 0;
   camRadius += e.deltaY*0.015;
-  camRadius = Math.max(5, Math.min(26, camRadius));
+  camRadius = Math.max(5, Math.min(46, camRadius));
 }, {passive:false});
+
+const camBtns = document.querySelectorAll('[data-cam]');
+function setCamMode(m){
+  camMode = m;
+  goalPhi = CAM_PRESETS[m].phi; goalRadius = CAM_PRESETS[m].radius; presetT = 1.6;
+  camBtns.forEach(b=> b.classList.toggle('on', b.dataset.cam===m));
+}
+camBtns.forEach(b=> b.addEventListener('click', ()=> setCamMode(b.dataset.cam)));
+
+let paused = false;
+const pauseTxt = document.getElementById('pauseTxt');
+function setPaused(p){ paused = p; pauseTxt.textContent = p ? 'PLAY' : 'PAUSE'; }
+document.getElementById('pauseBtn').addEventListener('click', ()=> setPaused(!paused));
+window.addEventListener('keydown', e=>{
+  if(e.target && e.target.tagName==='INPUT' && e.key===' ') return;
+  if(e.key==='1') setCamMode('chase');
+  else if(e.key==='2') setCamMode('orbit');
+  else if(e.key==='3') setCamMode('top');
+  else if(e.key===' '){ e.preventDefault(); setPaused(!paused); }
+});
 
 function wrapAngle(a){
   return ((a+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI) - Math.PI;
 }
 
+// 물결 높이 (x, z 는 월드 좌표). 셰이더의 H() 와 같은 식이다.
 function waterHeight(x,z,t){
   return 0.16*Math.sin(x*0.35 + t*1.1)*Math.cos(z*0.30 - t*0.9)
        + 0.10*Math.sin((x+z)*0.5 + t*1.6)
        + 0.05*Math.sin(x*0.9 - t*2.0)*Math.sin(z*0.7 + t*1.3);
 }
 
+// ============================================================
+// 물: 프레넬 반사 + 달빛 반짝임 + 잔물결 노멀 + 거리 안개
+// ============================================================
 const waterUniforms = {
   uTime:{ value:0 },
-  uDeep:{ value:new THREE.Color(0x0c3e46) },
+  uDeep:{ value:new THREE.Color(0x0a363f) },
   uShallow:{ value:new THREE.Color(0x2fa39a) },
-  uLight:{ value:new THREE.Vector3(0.25,0.2,0.9).normalize() }
+  uSky:{ value:new THREE.Color(0x1c6670) },
+  uFog:{ value:new THREE.Color(HORIZON) },
+  uSun:{ value:SUN_DIR.clone() }
 };
-
-const waterGeo = new THREE.PlaneGeometry(60,60,90,90);
-const waterMat = new THREE.ShaderMaterial({
+const WATER_H = `
+  float H(vec2 p, float t){
+    return 0.16*sin(p.x*0.35 + t*1.1)*cos(p.y*0.30 - t*0.9)
+         + 0.10*sin((p.x+p.y)*0.5 + t*1.6)
+         + 0.05*sin(p.x*0.9 - t*2.0)*sin(p.y*0.7 + t*1.3);
+  }`;
+const waterGeo = new THREE.PlaneGeometry(220,220,160,160);
+waterGeo.rotateX(-Math.PI/2);   // 정점이 곧 월드 x,z (y = 위)
+const water = new THREE.Mesh(waterGeo, new THREE.ShaderMaterial({
   uniforms: waterUniforms,
   transparent:true,
-  side: THREE.DoubleSide,
-  vertexShader:`
+  vertexShader: WATER_H + `
     uniform float uTime;
-    varying float vHeight;
-    varying vec3 vNormalL;
+    varying vec3 vW;
     void main(){
-      vec3 pos = position;
-      float eps = 0.6;
-      float h  = 0.16*sin(pos.x*0.35 + uTime*1.1)*cos(pos.y*0.30 - uTime*0.9)
-               + 0.10*sin((pos.x+pos.y)*0.5 + uTime*1.6)
-               + 0.05*sin(pos.x*0.9 - uTime*2.0)*sin(pos.y*0.7 + uTime*1.3);
-      float hx = 0.16*sin((pos.x+eps)*0.35 + uTime*1.1)*cos(pos.y*0.30 - uTime*0.9)
-               + 0.10*sin((pos.x+eps+pos.y)*0.5 + uTime*1.6)
-               + 0.05*sin((pos.x+eps)*0.9 - uTime*2.0)*sin(pos.y*0.7 + uTime*1.3);
-      float hy = 0.16*sin(pos.x*0.35 + uTime*1.1)*cos((pos.y+eps)*0.30 - uTime*0.9)
-               + 0.10*sin((pos.x+pos.y+eps)*0.5 + uTime*1.6)
-               + 0.05*sin(pos.x*0.9 - uTime*2.0)*sin((pos.y+eps)*0.7 + uTime*1.3);
-      vec3 tangentX = normalize(vec3(eps, 0.0, hx-h));
-      vec3 tangentY = normalize(vec3(0.0, eps, hy-h));
-      vNormalL = normalize(cross(tangentX, tangentY));
-      vHeight = h;
-      pos.z = h;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(pos,1.0);
-    }
-  `,
-  fragmentShader:`
-    uniform vec3 uDeep;
-    uniform vec3 uShallow;
-    uniform vec3 uLight;
-    varying float vHeight;
-    varying vec3 vNormalL;
+      vec3 p = position;
+      p.y = H(p.xz, uTime);
+      vW = p;
+      gl_Position = projectionMatrix * viewMatrix * vec4(p,1.0);
+    }`,
+  fragmentShader: WATER_H + `
+    uniform float uTime;
+    uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uSky; uniform vec3 uFog; uniform vec3 uSun;
+    varying vec3 vW;
     void main(){
-      float diff = clamp(dot(normalize(vNormalL), uLight), 0.0, 1.0);
-      vec3 base = mix(uDeep, uShallow, clamp(vHeight*2.2+0.5,0.0,1.0));
-      vec3 col = base * (0.55 + 0.55*diff);
-      gl_FragColor = vec4(col, 0.88);
-    }
-  `
-});
-const water = new THREE.Mesh(waterGeo, waterMat);
-water.rotation.x = -Math.PI/2;
+      vec2 p = vW.xz; float e = 0.25;
+      float h  = vW.y;
+      float hx = H(p+vec2(e,0.0), uTime);
+      float hz = H(p+vec2(0.0,e), uTime);
+      vec2 mn = vec2(sin(p.x*2.2 + uTime*1.7 + sin(p.y*0.9)), cos(p.y*1.9 - uTime*1.4 + sin(p.x*0.8))) * 0.035
+              + vec2(sin(p.x*3.1 + p.y*2.3 + uTime*2.6), cos(p.y*3.7 - p.x*1.9 + uTime*2.2)) * 0.02;
+      vec3 n = normalize(vec3(-(hx-h)/e*2.2 + mn.x, 1.0, -(hz-h)/e*2.2 + mn.y));
+
+      vec3 V = normalize(cameraPosition - vW);
+      float ndv = clamp(dot(n,V), 0.0, 1.0);
+      float fres = pow(1.0-ndv, 4.0)*0.9 + 0.04;
+
+      vec3 base = mix(uDeep, uShallow, clamp(h*2.0+0.5, 0.0, 1.0));
+      base += uShallow * 0.22 * smoothstep(0.18, 0.34, h);
+
+      vec3 R = reflect(-normalize(uSun), n);
+      float rv = max(dot(R,V), 0.0);
+      float spec = pow(rv,140.0)*1.0 + pow(rv,16.0)*0.07;
+
+      vec3 col = mix(base, uSky, fres);
+      col += vec3(1.0,0.86,0.62) * spec;
+      float d = length(cameraPosition - vW);
+      col = mix(col, uFog, smoothstep(28.0, 95.0, d));
+      gl_FragColor = vec4(col, mix(0.9, 1.0, fres));
+    }`
+}));
+water.renderOrder = 1;
 scene.add(water);
 
 const floor = new THREE.Mesh(
@@ -209,12 +437,189 @@ floor.position.y = -1.4;
 scene.add(floor);
 
 // ============================================================
+// 작업 영역 경계: 홀로그램 벽 (로봇 껍질까지 포함되는 반경)
+// ============================================================
+const POND_R = 15.5;
+const SHELL_R = 2.6;
+const WALL_R = POND_R + SHELL_R;
+const wallMat = new THREE.ShaderMaterial({
+  uniforms:{ uTime:waterUniforms.uTime },
+  transparent:true, depthWrite:false, side:THREE.DoubleSide, blending:THREE.AdditiveBlending,
+  vertexShader:`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`
+    uniform float uTime; varying vec2 vUv;
+    void main(){
+      float v = vUv.y;
+      float a = pow(1.0-v, 1.6) * 0.22 * (0.55 + 0.45*sin(vUv.x*6.2831853*72.0 - uTime*0.8));
+      a += smoothstep(0.95, 1.0, v) * 0.55;
+      a += smoothstep(0.06, 0.0, v) * 0.15;
+      gl_FragColor = vec4(0.31, 0.82, 0.77, a);
+    }`
+});
+const wall = new THREE.Mesh(new THREE.CylinderGeometry(WALL_R, WALL_R, 1.0, 160, 1, true), wallMat);
+wall.position.y = 0.45;
+wall.renderOrder = 2;
+scene.add(wall);
+
+// ============================================================
+// 공용 텍스처 / 이펙트 풀
+// ============================================================
+function radialTex(size, stops){
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(size/2,size/2,0, size/2,size/2,size/2);
+  stops.forEach(([o,col])=> gr.addColorStop(o,col));
+  g.fillStyle = gr; g.fillRect(0,0,size,size);
+  return new THREE.CanvasTexture(c);
+}
+const glowTex = radialTex(256, [[0,'rgba(79,209,197,0.55)'],[0.45,'rgba(79,209,197,0.16)'],[1,'rgba(79,209,197,0)']]);
+const dotTex  = radialTex(64,  [[0,'rgba(255,255,255,1)'],[0.4,'rgba(255,255,255,0.55)'],[1,'rgba(255,255,255,0)']]);
+
+let simTime = 0;
+
+// 물 위에 퍼지는 링 (항적, 소나 펄스, 흡착 파문)
+const RING_GEO = new THREE.RingGeometry(0.97, 1, 72);
+RING_GEO.rotateX(-Math.PI/2);
+const ripples = [];
+for(let i=0;i<48;i++){
+  const m = new THREE.Mesh(RING_GEO, new THREE.MeshBasicMaterial({
+    color:0xffffff, transparent:true, opacity:0, depthWrite:false,
+    blending:THREE.AdditiveBlending, side:THREE.DoubleSide
+  }));
+  m.visible = false; m.renderOrder = 2;
+  scene.add(m);
+  ripples.push({ m, a:false, t:0, dur:1, r0:0, r1:1, op:1, x:0, z:0, fixedY:null });
+}
+let rippleIdx = 0;
+function ripple(x, z, r0, r1, dur, color, op, fixedY){
+  const r = ripples[rippleIdx]; rippleIdx = (rippleIdx+1) % ripples.length;
+  r.a = true; r.t = 0; r.dur = dur; r.r0 = r0; r.r1 = r1; r.op = op;
+  r.x = x; r.z = z; r.fixedY = (fixedY===undefined ? null : fixedY);
+  r.m.material.color.setHex(color);
+  r.m.visible = true;
+}
+function updateRipples(dt){
+  for(const r of ripples){
+    if(!r.a) continue;
+    r.t += dt;
+    const u = r.t / r.dur;
+    if(u >= 1){ r.a = false; r.m.visible = false; continue; }
+    const s = r.r0 + (r.r1 - r.r0) * (1 - (1-u)*(1-u));
+    r.m.scale.set(s, 1, s);
+    r.m.position.set(r.x, r.fixedY!==null ? r.fixedY : waterHeight(r.x, r.z, simTime) + 0.06, r.z);
+    r.m.material.opacity = r.op * (1-u) * (1-u);
+  }
+}
+
+// 파티클: 흡착 때 로봇으로 빨려 들어가는 입자(0) + 터지는 입자(1)
+const PN = 360;
+const pPos = new Float32Array(PN*3), pCol = new Float32Array(PN*3);
+const pData = [];
+for(let i=0;i<PN;i++){ pData.push({ a:false, kind:0, t:0, dur:1, sx:0, sy:0, sz:0, vx:0, vy:0, vz:0, sw:0 }); pPos[i*3+1] = -100; }
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
+const points = new THREE.Points(pGeo, new THREE.PointsMaterial({
+  size:0.5, map:dotTex, vertexColors:true, transparent:true, depthWrite:false,
+  blending:THREE.AdditiveBlending, sizeAttenuation:true
+}));
+points.frustumCulled = false; points.renderOrder = 3;
+scene.add(points);
+let pIdx = 0;
+function slot(){ const p = pData[pIdx]; pIdx = (pIdx+1)%PN; p.a = true; p.t = 0; return p; }
+function emitSuck(a){
+  const p = slot(), ang = Math.random()*6.2832, d = Math.sqrt(Math.random())*a.baseR*0.8;
+  p.kind = 0; p.sx = a.x + Math.cos(ang)*d; p.sz = a.z + Math.sin(ang)*d;
+  p.sy = waterHeight(p.sx, p.sz, simTime) + 0.12;
+  p.dur = 0.55 + Math.random()*0.25; p.sw = (Math.random()-0.5)*1.8;
+}
+function emitBurst(x, y, z, n){
+  for(let i=0;i<n;i++){
+    const p = slot(), ang = Math.random()*6.2832, sp = 0.8 + Math.random()*1.6;
+    p.kind = 1; p.sx = x; p.sy = y; p.sz = z;
+    p.vx = Math.cos(ang)*sp; p.vz = Math.sin(ang)*sp; p.vy = 2.2 + Math.random()*2.2;
+    p.dur = 0.7 + Math.random()*0.5;
+  }
+}
+const robotCenter = new THREE.Vector3();   // 아래에서 로봇 위치와 함께 갱신
+function updateParticles(dt){
+  for(let i=0;i<PN;i++){
+    const p = pData[i];
+    if(!p.a){ pPos[i*3+1] = -100; pCol[i*3]=pCol[i*3+1]=pCol[i*3+2]=0; continue; }
+    p.t += dt;
+    const u = p.t / p.dur;
+    if(u >= 1){ p.a = false; pPos[i*3+1] = -100; pCol[i*3]=pCol[i*3+1]=pCol[i*3+2]=0; continue; }
+    let x, y, z, b;
+    if(p.kind === 0){
+      const e = u*u*(3-2*u);
+      x = p.sx + (robotCenter.x - p.sx)*e;
+      y = p.sy + (robotCenter.y - p.sy)*e + Math.sin(u*Math.PI)*1.0;
+      z = p.sz + (robotCenter.z - p.sz)*e;
+      const dx = robotCenter.x - p.sx, dz = robotCenter.z - p.sz, L = Math.hypot(dx,dz) || 1;
+      const sw = Math.sin(u*Math.PI) * p.sw;
+      x += (-dz/L)*sw; z += (dx/L)*sw;
+      b = Math.min(1, u*8) * (1-u);
+      pCol[i*3] = 0.62*b; pCol[i*3+1] = 1.0*b; pCol[i*3+2] = 0.42*b;
+    } else {
+      x = p.sx + p.vx*p.t; z = p.sz + p.vz*p.t;
+      y = p.sy + p.vy*p.t - 2.0*4.0*p.t*p.t;   // 중력 4.0
+      b = 1-u;
+      pCol[i*3] = 0.7*b; pCol[i*3+1] = 1.0*b; pCol[i*3+2] = 0.6*b;
+    }
+    pPos[i*3] = x; pPos[i*3+1] = y; pPos[i*3+2] = z;
+  }
+  pGeo.attributes.position.needsUpdate = true;
+  pGeo.attributes.color.needsUpdate = true;
+}
+
+// ============================================================
+// 이벤트 로그
+// ============================================================
+const logEl = document.getElementById('log');
+function fmtTime(t){
+  const s = Math.floor(t), m = Math.floor(s/60);
+  return String(m).padStart(2,'0') + ':' + String(s%60).padStart(2,'0');
+}
+function logEvent(msg, cls){
+  const d = document.createElement('div');
+  d.className = 'ev ' + (cls||'');
+  d.textContent = `[${fmtTime(simTime)}] ${msg}`;
+  logEl.appendChild(d);
+  while(logEl.children.length > 5) logEl.removeChild(logEl.firstChild);
+}
+
+// ============================================================
 // 녹조 패치: 상태(idle / shrinking / absorbed)를 갖고,
 // 흡수되면 일정 시간 뒤 다른 위치에 다시 생겨서(재발생)
 // "탐지 -> 이동 -> 흡착"이 반복되는 걸 계속 볼 수 있게 했다.
 // ============================================================
-const POND_R = 15.5;
-const algaeMat = new THREE.MeshStandardMaterial({color:0x5fb84a, roughness:0.85, emissive:0x0e2a08, emissiveIntensity:0.4});
+const blobGeo = new THREE.SphereGeometry(1, 10, 6);
+const scumMat = new THREE.MeshStandardMaterial({color:0xb4ec7a, roughness:0.7, emissive:0x244a10, emissiveIntensity:0.5});
+function makeAlgaePatch(){
+  // 반지름 1짜리 덩어리를 만들고 baseR 로 스케일한다
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({color:0x5fb84a, roughness:0.85, emissive:0x0e2a08, emissiveIntensity:0.4});
+  const core = new THREE.Mesh(blobGeo, mat);
+  core.scale.set(0.62, 0.17, 0.62);
+  g.add(core);
+  for(let i=0;i<11;i++){
+    const a = Math.random()*6.2832, d = Math.sqrt(Math.random())*0.75, s = 0.2 + Math.random()*0.26;
+    const m = new THREE.Mesh(blobGeo, mat);
+    m.position.set(Math.cos(a)*d, 0, Math.sin(a)*d);
+    m.scale.set(s, s*0.3, s);
+    g.add(m);
+  }
+  for(let i=0;i<5;i++){
+    const a = Math.random()*6.2832, d = Math.random()*0.8, s = 0.07 + Math.random()*0.08;
+    const m = new THREE.Mesh(blobGeo, scumMat);
+    m.position.set(Math.cos(a)*d, 0.05, Math.sin(a)*d);
+    m.scale.set(s, s*0.5, s);
+    g.add(m);
+  }
+  g.rotation.y = Math.random()*6.2832;
+  return { group:g, mat };
+}
+
 const algaeList = [];
 
 function randomAlgaeSpot(){
@@ -229,30 +634,32 @@ const initialSpots = [
   [5,5,0.85],[-5,-3,0.9],[-2,8,0.95]
 ];
 initialSpots.forEach(([x,z,r])=>{
-  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 14), algaeMat.clone());
-  m.rotation.x = -Math.PI/2;
-  m.position.set(x, waterHeight(x,z,0)+0.04, z);
-  scene.add(m);
-  algaeList.push({ mesh:m, x, z, baseR:r, state:'idle', shrinkT:0, respawnAt:0 });
+  const p = makeAlgaePatch();
+  p.group.scale.setScalar(r);
+  p.group.position.set(x, waterHeight(x,z,0)+0.03, z);
+  scene.add(p.group);
+  algaeList.push({ mesh:p.group, mat:p.mat, x, z, baseR:r, state:'idle', shrinkT:0, respawnAt:0, emitAcc:0 });
 });
 
-const effects = [];
-function spawnAbsorbEffect(x,z){
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.2,0.32,24),
-    new THREE.MeshBasicMaterial({color:0x9be89b, transparent:true, opacity:0.9, side:THREE.DoubleSide})
-  );
-  ring.rotation.x = -Math.PI/2;
-  ring.position.set(x, waterHeight(x,z,0)+0.06, z);
-  scene.add(ring);
-  effects.push({ mesh:ring, t:0, dur:0.6 });
+// 타겟 조준 표시(회전 브래킷)
+const reticle = new THREE.Group();
+const reticleMat = new THREE.MeshBasicMaterial({color:0xa3f0e8, transparent:true, opacity:0.85, depthWrite:false, side:THREE.DoubleSide});
+reticle.add(new THREE.Mesh(RING_GEO, reticleMat));
+for(let i=0;i<4;i++){
+  const tick = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.02, 0.07), reticleMat);
+  const a = i*Math.PI/2;
+  tick.position.set(Math.cos(a)*1.16, 0, Math.sin(a)*1.16);
+  tick.rotation.y = -a;
+  reticle.add(tick);
 }
+reticle.visible = false;
+reticle.renderOrder = 2;
+reticle.children.forEach(c=> c.renderOrder = 2);
+scene.add(reticle);
 
 // ============================================================
 // 로봇 본체
 // ============================================================
-
-const SHELL_R = 2.6;
 const robotGroup = new THREE.Group();
 scene.add(robotGroup);
 
@@ -322,6 +729,12 @@ chassisGroup.add(hub);
 const hubGlow = new THREE.PointLight(0x4fd1c5, 0.25, 1.4);
 hubGlow.position.set(0,0.15,0);
 chassisGroup.add(hubGlow);
+
+// 허브를 감싸는 발광 링 (상태 표시등)
+const hubRingMat = new THREE.MeshStandardMaterial({color:0x0a2a2a, emissive:0x4fd1c5, emissiveIntensity:1.2});
+const hubRing = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.022, 8, 40), hubRingMat);
+hubRing.rotation.x = Math.PI/2;
+chassisGroup.add(hubRing);
 
 function buildSideArm(dir){
   const arm = new THREE.Mesh(new THREE.BoxGeometry(ARM_LEN, ARM_H, ARM_W), frameMat);
@@ -406,10 +819,12 @@ const shellMat = new THREE.MeshPhysicalMaterial({
   color:0xbfe9ff, transparent:true, opacity:0.2, roughness:0.12, metalness:0.05,
   transmission:0.2, side:THREE.FrontSide, depthWrite:false
 });
-shellGroup.add(new THREE.Mesh(new THREE.SphereGeometry(SHELL_R,48,32), shellMat));
+const shellMesh = new THREE.Mesh(new THREE.SphereGeometry(SHELL_R,48,32), shellMat);
+shellMesh.renderOrder = 4;
+shellGroup.add(shellMesh);
 
 const cupGeo = new THREE.CylinderGeometry(0.11,0.13,0.09,10);
-const cupMat = new THREE.MeshStandardMaterial({color:0x0e3a3a, roughness:0.6, metalness:0.1});
+const cupMat = new THREE.MeshStandardMaterial({color:0x0e3a3a, roughness:0.6, metalness:0.1, emissive:0x0a3a36, emissiveIntensity:0.5});
 const CUP_COUNT = 46;
 const golden = Math.PI*(3-Math.sqrt(5));
 for(let i=0;i<CUP_COUNT;i++){
@@ -422,6 +837,15 @@ for(let i=0;i<CUP_COUNT;i++){
   cup.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), n);
   shellGroup.add(cup);
 }
+
+// 로봇 아래 수면에 번지는 청록 글로우
+const glow = new THREE.Mesh(
+  new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),
+  new THREE.MeshBasicMaterial({map:glowTex, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending})
+);
+glow.scale.set(10.5, 1, 10.5);
+glow.renderOrder = 2;
+scene.add(glow);
 
 // ---- 타겟 조준선(점선) : 지금 어떤 녹조를 향해 가는지 시각화 ----
 const targetLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
@@ -439,7 +863,6 @@ const robotPos = new THREE.Vector3(6, 0, 4);
 let heading = Math.PI*0.8;
 let leanSmoothed = 0;     // 진자 스윙 각도 (라디안)
 let wanderTarget = null;
-let speedFactorPrev = 1;
 
 const LEAN_GAIN = 0.55;   // 목표 방향 오차 -> 진자 기울기
 const MAX_LEAN  = 0.55;   // 진자 최대 스윙각
@@ -456,10 +879,8 @@ function findNearestIdleAlgae(){
   return best;
 }
 
-let pathT = 0;
 let speedMul = 1.0;
 const BASE_SPEED = 1.1;
-let simTime = 0;
 const clock = new THREE.Clock();
 
 const speedSlider = document.getElementById('speedSlider');
@@ -472,84 +893,176 @@ speedSlider.addEventListener('input', ()=>{
 const modeLabel = document.getElementById('modeLabel');
 const targetLabel = document.getElementById('targetLabel');
 const algaeLeftLabel = document.getElementById('algaeLeftLabel');
+const capturedLabel = document.getElementById('capturedLabel');
+const timeLabel = document.getElementById('timeLabel');
+const distLabel = document.getElementById('distLabel');
+const spdLabel = document.getElementById('spdLabel');
+const hdgLabel = document.getElementById('hdgLabel');
+const leanLabel = document.getElementById('leanLabel');
 
 let W=1,H=1;
+const radar = document.getElementById('radar');
+const rctx = radar.getContext('2d');
+const spark = document.getElementById('spark');
+const sctx = spark.getContext('2d');
 function onResize(){
   W = window.innerWidth; H = window.innerHeight;
   renderer.setSize(W,H);
   mainCamera.aspect = W/H;
   mainCamera.updateProjectionMatrix();
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  radar.width = radar.height = Math.round(168*dpr);
 }
 window.addEventListener('resize', onResize);
 onResize();
 
+let captured = 0;
 function updateAlgae(dt, robotX, robotZ){
   let idleCount = 0;
   for(const a of algaeList){
     if(a.state==='idle'){
       idleCount++;
-      a.mesh.position.y = waterHeight(a.x,a.z,simTime)+0.04;
+      a.mesh.position.y = waterHeight(a.x,a.z,simTime)+0.03;
+      a.mesh.rotation.y += dt*0.05;
       const dx=a.x-robotX, dz=a.z-robotZ;
       if(Math.sqrt(dx*dx+dz*dz) < SHELL_R + a.baseR*0.6){
         a.state='shrinking';
       }
     } else if(a.state==='shrinking'){
-      a.mesh.position.y = waterHeight(a.x,a.z,simTime)+0.04;
+      a.mesh.position.y = waterHeight(a.x,a.z,simTime)+0.03;
       a.shrinkT += dt/0.6;
+      a.emitAcc += dt*46;
+      while(a.emitAcc >= 1){ a.emitAcc -= 1; emitSuck(a); }
       const s = Math.max(0, 1-a.shrinkT);
-      a.mesh.scale.set(s,s,s);
+      a.mesh.scale.setScalar(a.baseR*s);
       if(a.shrinkT>=1){
         a.state='absorbed';
         a.mesh.visible=false;
-        spawnAbsorbEffect(a.x,a.z);
+        captured++;
+        ripple(a.x, a.z, 0.3, 3.4, 0.75, 0x9be89b, 0.9);
+        emitBurst(a.x, waterHeight(a.x,a.z,simTime)+0.2, a.z, 14);
+        logEvent(`ABSORBED #${captured}  (${a.x.toFixed(1)}, ${a.z.toFixed(1)})`, 'good');
         a.respawnAt = simTime + 8 + Math.random()*10; // 시간이 지나면 다른 위치에서 재발생
       }
     } else if(a.state==='absorbed'){
       if(simTime >= a.respawnAt){
         const spot = randomAlgaeSpot();
         a.x = spot.x; a.z = spot.z; a.baseR = spot.r;
-        a.mesh.position.set(a.x, waterHeight(a.x,a.z,simTime)+0.04, a.z);
-        a.mesh.scale.set(1,1,1);
+        a.mesh.position.set(a.x, waterHeight(a.x,a.z,simTime)+0.03, a.z);
+        a.mesh.scale.setScalar(a.baseR);
         a.mesh.visible = true;
         a.shrinkT = 0;
         a.state = 'idle';
         idleCount++;
+        ripple(a.x, a.z, 0.2, 1.8, 1.0, 0xa3e635, 0.5);
+        logEvent(`NEW BLOOM DETECTED  (${a.x.toFixed(1)}, ${a.z.toFixed(1)})`, 'warn');
       }
     }
   }
   return idleCount;
 }
-function updateEffects(dt){
-  for(let i=effects.length-1;i>=0;i--){
-    const e = effects[i];
-    e.t += dt;
-    const p = Math.min(1, e.t/e.dur);
-    e.mesh.scale.set(1+p*3.2, 1+p*3.2, 1);
-    e.mesh.material.opacity = 0.9*(1-p);
-    if(p>=1){
-      scene.remove(e.mesh);
-      e.mesh.geometry.dispose(); e.mesh.material.dispose();
-      effects.splice(i,1);
+
+// ---- 레이더 / 그래프 ----
+const leanHist = new Array(150).fill(0);
+function drawRadar(target){
+  const s = radar.width, c = rctx;
+  const R = s/2 - 5, k = R / WALL_R, dpr = s/168;
+  c.clearRect(0,0,s,s);
+  c.save(); c.translate(s/2, s/2);
+
+  c.beginPath(); c.arc(0,0,R,0,6.2832);
+  c.fillStyle = 'rgba(8,40,44,0.55)'; c.fill();
+  c.lineWidth = 1.2*dpr; c.strokeStyle = 'rgba(79,209,197,0.55)'; c.stroke();
+  c.strokeStyle = 'rgba(79,209,197,0.16)'; c.lineWidth = 1*dpr;
+  for(const f of [1/3, 2/3]){ c.beginPath(); c.arc(0,0,R*f,0,6.2832); c.stroke(); }
+  c.beginPath(); c.moveTo(-R,0); c.lineTo(R,0); c.moveTo(0,-R); c.lineTo(0,R); c.stroke();
+
+  // 스윕
+  const sw = simTime*1.5;
+  for(let i=0;i<26;i++){
+    const a = sw - i*0.035;
+    c.strokeStyle = `rgba(79,209,197,${0.34*(1-i/26)})`;
+    c.lineWidth = 2*dpr;
+    c.beginPath(); c.moveTo(0,0); c.lineTo(Math.cos(a)*R, Math.sin(a)*R); c.stroke();
+  }
+
+  // 소나 펄스
+  const pu = (simTime - lastPulseT) / 2.4;
+  if(pu >= 0 && pu < 1){
+    c.strokeStyle = `rgba(79,209,197,${0.5*(1-pu)})`; c.lineWidth = 1.5*dpr;
+    c.beginPath(); c.arc(robotPos.x*k, robotPos.z*k, Math.min(R, (SHELL_R + (11-SHELL_R)*pu)*k), 0, 6.2832); c.stroke();
+  }
+
+  // 녹조
+  for(const a of algaeList){
+    if(a.state==='absorbed') continue;
+    const sc = a.state==='shrinking' ? Math.max(0, 1-a.shrinkT) : 1;
+    const x = a.x*k, y = a.z*k, r = (2.2 + a.baseR*1.8)*dpr*sc;
+    c.fillStyle = a.state==='idle' ? 'rgba(163,230,53,0.9)' : 'rgba(163,230,53,0.5)';
+    c.shadowColor = 'rgba(163,230,53,0.9)'; c.shadowBlur = 6*dpr;
+    c.beginPath(); c.arc(x,y,r,0,6.2832); c.fill();
+    c.shadowBlur = 0;
+    if(a === target){
+      c.strokeStyle = 'rgba(190,255,240,0.95)'; c.lineWidth = 1.2*dpr;
+      c.beginPath(); c.arc(x,y,r+4*dpr,0,6.2832); c.stroke();
     }
   }
+
+  // 로봇 -> 타겟 선
+  if(target){
+    c.strokeStyle = 'rgba(155,232,224,0.45)'; c.lineWidth = 1*dpr; c.setLineDash([3*dpr, 3*dpr]);
+    c.beginPath(); c.moveTo(robotPos.x*k, robotPos.z*k); c.lineTo(target.x*k, target.z*k); c.stroke();
+    c.setLineDash([]);
+  }
+
+  // 로봇 (진행 방향 화살촉)
+  c.save();
+  c.translate(robotPos.x*k, robotPos.z*k);
+  c.rotate(Math.PI - heading);
+  c.fillStyle = '#e7fbf8'; c.shadowColor = '#4fd1c5'; c.shadowBlur = 8*dpr;
+  c.beginPath(); c.moveTo(0,-6*dpr); c.lineTo(4.4*dpr,5*dpr); c.lineTo(0,2.6*dpr); c.lineTo(-4.4*dpr,5*dpr); c.closePath(); c.fill();
+  c.restore();
+
+  c.restore();
+}
+function drawSpark(){
+  const w = spark.width, h = spark.height, c = sctx;
+  c.clearRect(0,0,w,h);
+  c.strokeStyle = 'rgba(79,209,197,0.22)'; c.lineWidth = 1;
+  c.setLineDash([4,4]); c.beginPath(); c.moveTo(0,h/2); c.lineTo(w,h/2); c.stroke(); c.setLineDash([]);
+  c.beginPath();
+  for(let i=0;i<leanHist.length;i++){
+    const x = i/(leanHist.length-1)*w;
+    const y = h/2 - (leanHist[i]/MAX_LEAN)*(h/2-4);
+    i ? c.lineTo(x,y) : c.moveTo(x,y);
+  }
+  c.strokeStyle = '#4fd1c5'; c.lineWidth = 2; c.shadowColor = '#4fd1c5'; c.shadowBlur = 6; c.stroke();
+  c.shadowBlur = 0;
 }
 
-function animate(){
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
+// ---- 루프 ----
+let lastTarget = null, lastMode = '';
+let distance = 0, nextWake = 0, nextPulse = 0.6, lastPulseT = -99;
+let hudClock = 0;
+
+logEvent('SYSTEM ONLINE', 'info');
+
+function frame(rawDt, render){
+  const dt = paused ? 0 : rawDt;
   simTime += dt;
 
   const idleLeft = updateAlgae(dt, robotPos.x, robotPos.z);
-  updateEffects(dt);
+  updateRipples(dt);
+  updateParticles(dt);
   waterUniforms.uTime.value = simTime;
 
   // ---- 타겟 선정: 가장 가까운 활성 녹조, 없으면 배회 지점 ----
   const targetAlgae = findNearestIdleAlgae();
-  let targetX, targetZ;
+  let targetX, targetZ, mode;
   if(targetAlgae){
     targetX = targetAlgae.x; targetZ = targetAlgae.z;
-    targetAlgae.mesh.material.emissiveIntensity = 0.55 + 0.25*Math.sin(simTime*5);
-    modeLabel.textContent = 'SEEKING';
+    targetAlgae.mat.emissiveIntensity = 0.55 + 0.25*Math.sin(simTime*5);
+    mode = 'SEEKING';
     targetLabel.textContent = `(${targetX.toFixed(1)}, ${targetZ.toFixed(1)})`;
   } else {
     if(!wanderTarget || Math.hypot(wanderTarget.x-robotPos.x, wanderTarget.z-robotPos.z) < 1.5){
@@ -558,10 +1071,14 @@ function animate(){
       wanderTarget = { x: Math.cos(ang)*rad, z: Math.sin(ang)*rad };
     }
     targetX = wanderTarget.x; targetZ = wanderTarget.z;
-    modeLabel.textContent = 'PATROL';
+    mode = 'PATROL';
     targetLabel.textContent = '--';
   }
-  algaeLeftLabel.textContent = idleLeft;
+  if(mode !== lastMode){ modeLabel.textContent = mode; if(lastMode) logEvent(mode==='PATROL' ? 'NO TARGET - PATROL MODE' : 'TARGET ACQUIRED', 'info'); lastMode = mode; }
+  if(targetAlgae && targetAlgae !== lastTarget){
+    logEvent(`TARGET LOCKED  (${targetX.toFixed(1)}, ${targetZ.toFixed(1)})`, 'info');
+  }
+  lastTarget = targetAlgae;
 
   // ---- 진자 기반 조향 ----
   const desiredHeading = Math.atan2(targetX-robotPos.x, targetZ-robotPos.z);
@@ -575,6 +1092,7 @@ function animate(){
   const speedFactor = THREE.MathUtils.clamp(1 - Math.abs(headingError)/Math.PI*0.6, 0.35, 1);
   const linearSpeed = BASE_SPEED*speedMul*speedFactor;
 
+  const px = robotPos.x, pz = robotPos.z;
   robotPos.x += Math.sin(heading)*linearSpeed*dt;
   robotPos.z += Math.cos(heading)*linearSpeed*dt;
 
@@ -584,15 +1102,13 @@ function animate(){
     const k = POND_R/distFromCenter;
     robotPos.x *= k; robotPos.z *= k;
   }
+  distance += Math.hypot(robotPos.x-px, robotPos.z-pz);
 
   const bob = waterHeight(robotPos.x, robotPos.z, simTime)*0.6;
   robotGroup.position.set(robotPos.x, bob+SHELL_R, robotPos.z);
   robotGroup.up.set(0,1,0);
   robotGroup.lookAt(robotPos.x+Math.sin(heading), bob+SHELL_R, robotPos.z+Math.cos(heading));
-
-  const desiredTheta = heading + Math.PI;
-  if(!camInit){ camThetaAuto = desiredTheta; camInit = true; }
-  camThetaAuto += wrapAngle(desiredTheta - camThetaAuto) * Math.min(1, dt*4.0);
+  robotCenter.copy(robotGroup.position);
 
   // 진자 스윙 + 새시 밴킹(진자가 쏠리는 쪽으로 프레임도 살짝 따라 기움)
   pendulumPivot.rotation.z = -leanSmoothed*1.6;
@@ -606,29 +1122,93 @@ function animate(){
   wheelR.rotateY(sideWheelRot);
   wheelL.rotateY(-sideWheelRot);
 
-  // ---- 타겟 조준선 갱신 ----
+  // ---- 연출: 항적, 소나 펄스, 글로우, 표시등 ----
+  if(!paused){
+    if(simTime >= nextWake){
+      nextWake = simTime + 0.26/Math.max(0.5, speedMul);
+      ripple(robotPos.x - Math.sin(heading)*1.5, robotPos.z - Math.cos(heading)*1.5, 0.6, 2.8, 1.7, 0x7fe9e0, 0.3);
+    }
+    if(simTime >= nextPulse){
+      nextPulse = simTime + 3.0; lastPulseT = simTime;
+      ripple(robotPos.x, robotPos.z, SHELL_R, 11, 2.4, 0x4fd1c5, 0.4, 0.42);
+    }
+  }
+  glow.position.set(robotPos.x, waterHeight(robotPos.x, robotPos.z, simTime)+0.09, robotPos.z);
+  glow.material.opacity = 0.75 + 0.25*Math.sin(simTime*2.2);
+  hubRingMat.emissiveIntensity = 1.0 + 0.7*Math.sin(simTime*4);
+
+  // ---- 타겟 조준선 / 조준 브래킷 ----
   if(targetAlgae){
     const p0 = new THREE.Vector3(robotPos.x, bob+0.06, robotPos.z);
     const p1 = new THREE.Vector3(targetAlgae.x, waterHeight(targetAlgae.x,targetAlgae.z,simTime)+0.06, targetAlgae.z);
     targetLine.geometry.setFromPoints([p0,p1]);
     targetLine.computeLineDistances();
     targetLine.visible = true;
+
+    reticle.visible = true;
+    reticle.position.set(targetAlgae.x, p1.y + 0.08, targetAlgae.z);
+    reticle.rotation.y += dt*1.3;
+    reticle.scale.setScalar(targetAlgae.baseR*1.45 + 0.35 + 0.08*Math.sin(simTime*6));
   } else {
     targetLine.visible = false;
+    reticle.visible = false;
   }
 
-  const forward = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
-  const lookAheadPos = new THREE.Vector3(
-    robotPos.x + forward.x*4.0,
-    robotGroup.position.y,
-    robotPos.z + forward.z*4.0
-  );
-  camTarget.lerp(lookAheadPos, Math.min(1, dt*3.5));
+  // ---- 카메라 ----
+  if(presetT > 0){
+    presetT -= rawDt;
+    const k = Math.min(1, rawDt*3.2);
+    camPhi += (goalPhi - camPhi)*k;
+    camRadius += (goalRadius - camRadius)*k;
+  }
+  if(camMode === 'chase'){
+    const desiredTheta = heading + Math.PI;
+    if(!camInit){ camThetaAuto = desiredTheta; camInit = true; }
+    camThetaAuto += wrapAngle(desiredTheta - camThetaAuto) * Math.min(1, dt*4.0);
+    const lookAheadPos = new THREE.Vector3(
+      robotPos.x + Math.sin(heading)*4.0,
+      robotGroup.position.y,
+      robotPos.z + Math.cos(heading)*4.0
+    );
+    camTarget.lerp(lookAheadPos, Math.min(1, rawDt*3.5));
+  } else if(camMode === 'orbit'){
+    if(!dragging) camThetaAuto += dt*0.16;
+    camTarget.lerp(robotGroup.position, Math.min(1, rawDt*3.5));
+  } else {
+    camTarget.lerp(new THREE.Vector3(0,0,0), Math.min(1, rawDt*3.5));
+  }
   updateCamera();
 
-  speedFactorPrev = speedFactor;
-  renderer.render(scene, mainCamera);
+  // ---- HUD ----
+  if(!paused){
+    leanHist.push(leanSmoothed); leanHist.shift();
+  }
+  algaeLeftLabel.textContent = idleLeft;
+  hudClock += rawDt;
+  if(hudClock > 0.1){
+    hudClock = 0;
+    capturedLabel.textContent = captured;
+    timeLabel.textContent = fmtTime(simTime);
+    distLabel.textContent = distance.toFixed(1) + ' m';
+    spdLabel.textContent = linearSpeed.toFixed(2) + ' m/s';
+    hdgLabel.textContent = String(Math.round(((heading*180/Math.PI)%360+360)%360)).padStart(3,'0') + '°';
+    leanLabel.textContent = (leanSmoothed*180/Math.PI).toFixed(1) + '°';
+  }
+  if(render){
+    drawRadar(targetAlgae);
+    drawSpark();
+    renderer.render(scene, mainCamera);
+  }
 }
+function animate(){
+  requestAnimationFrame(animate);
+  frame(Math.min(clock.getDelta(), 0.05), true);
+}
+// ?t=초 : 그 시점까지 시뮬레이션을 미리 돌려 두고 시작 (스크린샷/공유용)
+const camQ = new URLSearchParams(location.search).get('cam');
+if(CAM_PRESETS[camQ]){ setCamMode(camQ); camPhi = goalPhi; camRadius = goalRadius; presetT = 0; }
+const warp = parseFloat(new URLSearchParams(location.search).get('t'));
+if(warp > 0){ for(let i=0, n=Math.min(warp, 600)*30; i<n; i++) frame(1/30, false); }
 animate();
 
 })();
