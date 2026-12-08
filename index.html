@@ -115,6 +115,8 @@
     width:12px; height:12px; border-radius:50%; border:0;
     background:var(--cyan); cursor:pointer; box-shadow:0 0 8px var(--cyan);
   }
+  .sliders{ display:flex; gap:26px; flex-wrap:wrap; justify-content:center; }
+  .sl{ display:flex; flex-direction:column; align-items:center; gap:6px; }
   .btns{ display:flex; gap:6px; flex-wrap:wrap; justify-content:center; }
   .btn{
     font:inherit; font-size:9.5px; letter-spacing:0.14em; color:var(--text-dim);
@@ -156,7 +158,8 @@
     #radarPanel .cap{ display:none; }
     #log{ display:none; }
     #speedPanel{ bottom:14px; padding:8px 12px 9px; }
-    input[type=range]{ width:160px; }
+    input[type=range]{ width:120px; }
+    .sliders{ gap:14px; }
     .btn{ padding:5px 8px; }
     .btn kbd{ display:none; }
   }
@@ -192,9 +195,12 @@ window.__toggleTheme=function(){var n=r.dataset.theme==='dark'?'light':'dark';tr
     <div class="row"><span>TARGET</span><b id="targetLabel">--</b></div>
     <div class="row"><span>ALGAE LEFT</span><b id="algaeLeftLabel">--</b></div>
     <div class="row"><span>IN VIEW</span><b id="viewLabel">--</b></div>
+    <div class="row"><span>BLOOM</span><b id="bloomState">--</b></div>
     <div class="row"><span>CAPTURED</span><b id="capturedLabel" class="hot">0</b></div>
     <div class="row"><span>BIO-LOAD</span><b id="loadLabel" class="hot">0%</b></div>
     <div class="row opt"><span>COLLECTORS USED</span><b id="swapsLabel">0</b></div>
+    <div class="row opt"><span>GROWTH /MIN</span><b id="growLabel">0.0</b></div>
+    <div class="row opt"><span>CAPTURE /MIN</span><b id="capLabel">0.0</b></div>
     <hr class="opt">
     <div class="row opt"><span>MISSION TIME</span><b id="timeLabel">00:00</b></div>
     <div class="row opt"><span>DISTANCE</span><b id="distLabel">0.0 m</b></div>
@@ -216,8 +222,16 @@ window.__toggleTheme=function(){var n=r.dataset.theme==='dark'?'light':'dark';tr
   <div id="log"></div>
 
   <div id="speedPanel" class="panel">
-    <label>SPEED <span id="speedVal">1.0x</span></label>
-    <input type="range" id="speedSlider" min="0.3" max="2.5" step="0.1" value="1.0">
+    <div class="sliders">
+      <div class="sl">
+        <label>SPEED <span id="speedVal">1.0x</span></label>
+        <input type="range" id="speedSlider" min="0.3" max="2.5" step="0.1" value="1.0">
+      </div>
+      <div class="sl">
+        <label title="녹조가 새로 생기는 속도 (분당 덩어리 수). 먹은 양과는 상관없이 일정하게 생깁니다">BLOOM <span id="bloomVal">6</span>/min</label>
+        <input type="range" id="bloomSlider" min="0" max="24" step="1" value="6">
+      </div>
+    </div>
     <div class="btns">
       <button class="btn on" data-cam="chase" title="로봇 뒤를 따라가는 시점"><kbd>1</kbd>CHASE</button>
       <button class="btn" data-cam="orbit" title="로봇 주위를 천천히 도는 시점"><kbd>2</kbd>ORBIT</button>
@@ -467,7 +481,9 @@ scene.add(floor);
 const SHELL_R = 2.6;
 const RADAR_RANGE = 30;                    // 레이더 반경(월드 단위)
 const SPAWN_MIN = 9, SPAWN_MAX = 26;       // 로봇 주변 생성 거리
-const RECYCLE_DIST = 38;                   // 이보다 멀어지면 다른 곳으로 옮긴다
+const RECYCLE_DIST = 38;                   // 이보다 멀리 뒤처진 녹조는 떠내려간 것으로 보고 없앤다
+const MAX_PATCH = 40;                      // 바다에 동시에 있을 수 있는 녹조 덩어리 수
+let bloomPerMin = 6;                       // 녹조가 새로 생기는 속도 (분당). 먹은 양과는 무관
 
 // ============================================================
 // 공용 텍스처 / 이펙트 풀
@@ -914,6 +930,15 @@ const algaeLeftLabel = document.getElementById('algaeLeftLabel');
 const capturedLabel = document.getElementById('capturedLabel');
 const loadLabel = document.getElementById('loadLabel');
 const viewLabel = document.getElementById('viewLabel');
+const bloomState = document.getElementById('bloomState');
+const growLabel = document.getElementById('growLabel');
+const capLabel = document.getElementById('capLabel');
+const bloomVal = document.getElementById('bloomVal');
+const bloomSlider = document.getElementById('bloomSlider');
+bloomSlider.addEventListener('input', ()=>{
+  bloomPerMin = parseFloat(bloomSlider.value);
+  bloomVal.textContent = bloomPerMin;
+});
 const offAim = document.getElementById('offAim');
 const offArrow = offAim.querySelector('.arrow');
 const offLbl = offAim.querySelector('.lbl');
@@ -970,10 +995,50 @@ let swaps = 0;           // 교체한 횟수
 let swapT = -1;          // 교체 진행 시간 (-1 = 교체 중 아님)
 let swapCleared = false;
 const SWAP_IN = 1.5;     // 새 포집기가 끼워지기 시작하는 시각(초)
+const capTimes = [], spawnTimes = [];   // 최근 1분 포집/생성 기록 (HUD 속도 표시용)
+
+// 풀에서 놀고 있는 덩어리를 꺼내 로봇 주변에 새로 띄운다. 메시 위치도 반드시 같이 옮긴다.
+function placePatch(a){
+  const sp = randomAlgaeSpot();
+  a.x = sp.x; a.z = sp.z; a.baseR = sp.r;
+  a.mesh.position.set(a.x, waterHeight(a.x,a.z,simTime)+0.03, a.z);
+  a.mesh.scale.setScalar(0.001);
+  a.mesh.visible = true;
+  a.growT = 0; a.shrinkT = 0; a.emitAcc = 0; a.state = 'idle';
+  ripple(a.x, a.z, 0.2, 1.8, 1.0, 0xa3e635, 0.5);
+}
+function getFreePatch(){
+  let a = algaeList.find(p=> p.state==='absorbed');
+  if(!a && algaeList.length < MAX_PATCH){
+    const p = makeAlgaePatch();
+    p.group.visible = false;
+    scene.add(p.group);
+    a = { mesh:p.group, mat:p.mat, x:0, z:0, baseR:1, state:'absorbed', shrinkT:0, emitAcc:0, growT:1 };
+    algaeList.push(a);
+  }
+  return a || null;
+}
+// 녹조는 로봇이 얼마나 먹었는지와 상관없이 bloomPerMin 속도로 계속 생긴다.
+// 포집보다 생성이 빠르면 쌓이고, 느리면 줄어든다.
+let spawnAcc = 0;
+function updateSpawner(dt){
+  spawnAcc += dt*bloomPerMin/60;
+  while(spawnAcc >= 1){
+    spawnAcc -= 1;
+    const a = getFreePatch();
+    if(!a){ spawnAcc = 0; break; }      // 바다가 가득 참
+    placePatch(a);
+    spawnTimes.push(simTime);
+  }
+}
+
 function updateAlgae(dt, robotX, robotZ){
   let idleCount = 0;
+  const canAbsorb = swapT < 0 && load < 1;   // 교체 중이거나 포집기가 가득 차면 못 먹는다
   for(const a of algaeList){
     if(a.state==='idle'){
+      const d = Math.hypot(a.x-robotX, a.z-robotZ);
+      if(d > RECYCLE_DIST){ a.state='absorbed'; a.mesh.visible=false; continue; }   // 떠내려감
       idleCount++;
       a.mesh.position.y = waterHeight(a.x,a.z,simTime)+0.03;
       a.mesh.rotation.y += dt*0.05;
@@ -981,15 +1046,7 @@ function updateAlgae(dt, robotX, robotZ){
         a.growT = Math.min(1, a.growT + dt/0.8);
         a.mesh.scale.setScalar(Math.max(0.001, a.baseR*(1 - Math.pow(1-a.growT, 3))));
       }
-      const dx=a.x-robotX, dz=a.z-robotZ;
-      if(Math.hypot(dx,dz) > RECYCLE_DIST){
-        const sp = randomAlgaeSpot();
-        a.x = sp.x; a.z = sp.z; a.baseR = sp.r; a.growT = 0; a.mesh.scale.setScalar(0.001);
-        continue;
-      }
-      if(swapT < 0 && Math.sqrt(dx*dx+dz*dz) < SHELL_R + a.baseR*0.6){
-        a.state='shrinking';
-      }
+      if(canAbsorb && d < SHELL_R + a.baseR*0.6) a.state = 'shrinking';
     } else if(a.state==='shrinking'){
       a.mesh.position.y = waterHeight(a.x,a.z,simTime)+0.03;
       a.shrinkT += dt/0.6;
@@ -1001,26 +1058,13 @@ function updateAlgae(dt, robotX, robotZ){
         a.state='absorbed';
         a.mesh.visible=false;
         captured++;
+        capTimes.push(simTime);
         const wasFull = load >= 1;
         load = Math.min(1, load + 1/GREEN_FULL);
         if(!wasFull && load >= 1) logEvent('COLLECTOR FULL - PRESS R TO REPLACE', 'warn');
         ripple(a.x, a.z, 0.3, 3.4, 0.75, 0x9be89b, 0.9);
         emitBurst(a.x, waterHeight(a.x,a.z,simTime)+0.2, a.z, 14);
         logEvent(`ABSORBED #${captured}  (${a.x.toFixed(1)}, ${a.z.toFixed(1)})`, 'good');
-        a.respawnAt = simTime + 1.5 + Math.random()*3.5; // 잠시 뒤 로봇 주변 다른 자리에서 재발생
-      }
-    } else if(a.state==='absorbed'){
-      if(simTime >= a.respawnAt){
-        const spot = randomAlgaeSpot();
-        a.x = spot.x; a.z = spot.z; a.baseR = spot.r;
-        a.mesh.position.set(a.x, waterHeight(a.x,a.z,simTime)+0.03, a.z);
-        a.growT = 0;
-        a.mesh.scale.setScalar(0.001);
-        a.mesh.visible = true;
-        a.shrinkT = 0;
-        a.state = 'idle';
-        idleCount++;
-        ripple(a.x, a.z, 0.2, 1.8, 1.0, 0xa3e635, 0.5);
       }
     }
   }
@@ -1193,18 +1237,24 @@ function frame(rawDt, render){
   simTime += dt;
 
   const idleLeft = updateAlgae(dt, robotPos.x, robotPos.z);
+  updateSpawner(dt);
   updateRipples(dt);
   updateParticles(dt);
   waterUniforms.uTime.value = simTime;
 
   // ---- 타겟 선정: 가장 가까운 활성 녹조, 없으면 배회 지점 ----
-  const targetAlgae = findNearestIdleAlgae();
+  const full = load >= 1 && swapT < 0;   // 포집기가 가득 차면 더 못 먹는다: 교체할 때까지 제자리 대기
+  const targetAlgae = full ? null : findNearestIdleAlgae();
   let targetX, targetZ, mode;
   if(targetAlgae){
     targetX = targetAlgae.x; targetZ = targetAlgae.z;
     targetAlgae.mat.emissiveIntensity = 0.55 + 0.25*Math.sin(simTime*5);
     mode = 'SEEKING';
     targetLabel.textContent = `(${targetX.toFixed(1)}, ${targetZ.toFixed(1)})`;
+  } else if(full){
+    targetX = robotPos.x + Math.sin(heading); targetZ = robotPos.z + Math.cos(heading);
+    mode = 'FULL';
+    targetLabel.textContent = '--';
   } else {
     if(!wanderTarget || Math.hypot(wanderTarget.x-robotPos.x, wanderTarget.z-robotPos.z) < 1.5){
       const ang = Math.random()*Math.PI*2;
@@ -1237,7 +1287,7 @@ function frame(rawDt, render){
   heading += turnRate*dt;
 
   const speedFactor = THREE.MathUtils.clamp(1 - Math.abs(headingError)/Math.PI*0.6, 0.35, 1);
-  const linearSpeed = swapT >= 0 ? 0 : BASE_SPEED*speedMul*speedFactor;
+  const linearSpeed = (swapT >= 0 || full) ? 0 : BASE_SPEED*speedMul*speedFactor;
 
   const px = robotPos.x, pz = robotPos.z;
   robotPos.x += Math.sin(heading)*linearSpeed*dt;
@@ -1342,6 +1392,18 @@ function frame(rawDt, render){
     let inView = 0;
     for(const a of algaeList) if(a.state==='idle' && onScreen(a.x, 0.15, a.z)) inView++;
     viewLabel.textContent = inView;
+    while(capTimes.length && capTimes[0] < simTime-60) capTimes.shift();
+    while(spawnTimes.length && spawnTimes[0] < simTime-60) spawnTimes.shift();
+    const win = Math.min(60, Math.max(10, simTime));
+    const capRate = capTimes.length*60/win, growRate = spawnTimes.length*60/win;
+    capLabel.textContent = capRate.toFixed(1);
+    growLabel.textContent = growRate.toFixed(1);
+    let st = 'KEEPING UP', bad = false;
+    if(idleLeft === 0) st = 'CLEAR';
+    else if(idleLeft >= MAX_PATCH-4){ st = 'OVERGROWN'; bad = true; }
+    else if(capRate < growRate*0.9){ st = 'LOSING'; bad = true; }
+    bloomState.textContent = st;
+    bloomState.style.color = bad ? 'var(--amber)' : '';
     const canSwap = load >= 1 && swapT < 0;
     swapBtn.disabled = !canSwap;
     swapBtn.classList.toggle('ready', canSwap);
@@ -1365,6 +1427,8 @@ function animate(){
 }
 // ?t=초 : 그 시점까지 시뮬레이션을 미리 돌려 두고 시작 (스크린샷/공유용)
 if(new URLSearchParams(location.search).get('full')==='1'){ load = 1; greenShown = 1; }
+const bloomQ = parseFloat(new URLSearchParams(location.search).get('bloom'));
+if(!isNaN(bloomQ)){ bloomPerMin = Math.max(0, Math.min(24, bloomQ)); bloomSlider.value = bloomPerMin; bloomVal.textContent = bloomPerMin; }
 const camQ = new URLSearchParams(location.search).get('cam');
 if(CAM_PRESETS[camQ]){ setCamMode(camQ); camPhi = goalPhi; camRadius = goalRadius; presetT = 0; }
 const warp = parseFloat(new URLSearchParams(location.search).get('t'));
