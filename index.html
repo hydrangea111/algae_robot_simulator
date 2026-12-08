@@ -129,6 +129,18 @@
   .btn.on{ color:#04161a; background:var(--cyan); border-color:var(--cyan); box-shadow:0 0 12px rgba(79,209,197,.55); }
   .btn kbd{ font:inherit; opacity:.6; margin-right:5px; }
 
+  #offAim{ position:absolute; left:0; top:0; z-index:7; pointer-events:none; display:none; }
+  #offAim .arrow{
+    position:absolute; width:26px; height:26px; margin:-13px 0 0 -13px;
+    background:var(--lime); filter:drop-shadow(0 0 7px rgba(163,230,53,.95));
+    clip-path:polygon(50% 0, 100% 100%, 50% 74%, 0 100%);
+    animation:offpulse 1s ease-in-out infinite;
+  }
+  #offAim .lbl{
+    position:absolute; left:-30px; width:60px; top:16px; text-align:center;
+    font-size:10px; letter-spacing:.08em; color:var(--lime); text-shadow:0 1px 6px rgba(0,0,0,.8);
+  }
+  @keyframes offpulse{ 50%{ opacity:.45; } }
   #fatal{
     position:absolute; inset:0; z-index:20; display:none; align-items:center; justify-content:center;
     text-align:center; padding:24px; font-size:13px; letter-spacing:0.06em; color:var(--amber); line-height:1.8;
@@ -179,6 +191,7 @@ window.__toggleTheme=function(){var n=r.dataset.theme==='dark'?'light':'dark';tr
     <div class="row"><span>MODE</span><b id="modeLabel">SEEKING</b></div>
     <div class="row"><span>TARGET</span><b id="targetLabel">--</b></div>
     <div class="row"><span>ALGAE LEFT</span><b id="algaeLeftLabel">--</b></div>
+    <div class="row"><span>IN VIEW</span><b id="viewLabel">--</b></div>
     <div class="row"><span>CAPTURED</span><b id="capturedLabel" class="hot">0</b></div>
     <div class="row"><span>BIO-LOAD</span><b id="loadLabel" class="hot">0%</b></div>
     <div class="row opt"><span>COLLECTORS USED</span><b id="swapsLabel">0</b></div>
@@ -213,6 +226,8 @@ window.__toggleTheme=function(){var n=r.dataset.theme==='dark'?'light':'dark';tr
       <button class="btn" id="pauseBtn" title="일시정지 / 재생"><kbd>SPACE</kbd><span id="pauseTxt">PAUSE</span></button>
     </div>
   </div>
+
+  <div id="offAim"><div class="arrow"></div><div class="lbl"></div></div>
 
   <div id="fatal"></div>
 </div>
@@ -639,7 +654,7 @@ initialSpots.forEach(([x,z,r])=>{
   p.group.scale.setScalar(r);
   p.group.position.set(x, waterHeight(x,z,0)+0.03, z);
   scene.add(p.group);
-  algaeList.push({ mesh:p.group, mat:p.mat, x, z, baseR:r, state:'idle', shrinkT:0, respawnAt:0, emitAcc:0 });
+  algaeList.push({ mesh:p.group, mat:p.mat, x, z, baseR:r, state:'idle', shrinkT:0, respawnAt:0, emitAcc:0, growT:1 });
 });
 
 // 타겟 조준 표시(회전 브래킷)
@@ -898,6 +913,30 @@ const targetLabel = document.getElementById('targetLabel');
 const algaeLeftLabel = document.getElementById('algaeLeftLabel');
 const capturedLabel = document.getElementById('capturedLabel');
 const loadLabel = document.getElementById('loadLabel');
+const viewLabel = document.getElementById('viewLabel');
+const offAim = document.getElementById('offAim');
+const offArrow = offAim.querySelector('.arrow');
+const offLbl = offAim.querySelector('.lbl');
+const _pv = new THREE.Vector3();
+function onScreen(x, y, z){
+  _pv.set(x, y, z).project(mainCamera);
+  return Math.abs(_pv.x) < 0.96 && Math.abs(_pv.y) < 0.94 && _pv.z < 1;
+}
+// 화면 밖 목표: 가장자리에 방향 화살표 + 거리
+function updateOffAim(target){
+  if(!target || onScreen(target.x, 0.15, target.z)){ offAim.style.display = 'none'; return; }
+  mainCamera.updateMatrixWorld();
+  mainCamera.matrixWorldInverse.copy(mainCamera.matrixWorld).invert();
+  _pv.set(target.x, 0.15, target.z).applyMatrix4(mainCamera.matrixWorldInverse);   // 카메라 좌표계
+  let dx = _pv.x, dy = -_pv.y;
+  const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+  const mx = W/2 - 46, my = H/2 - 58;
+  const k = Math.min(mx/Math.max(Math.abs(dx),1e-4), my/Math.max(Math.abs(dy),1e-4));
+  offAim.style.display = 'block';
+  offAim.style.transform = `translate(${W/2 + dx*k}px, ${H/2 + dy*k}px)`;
+  offArrow.style.transform = `rotate(${Math.atan2(dx, -dy)*180/Math.PI}deg)`;
+  offLbl.textContent = Math.hypot(target.x-robotPos.x, target.z-robotPos.z).toFixed(0) + ' m';
+}
 const swapsLabel = document.getElementById('swapsLabel');
 const swapBtn = document.getElementById('swapBtn');
 const swapTxt = document.getElementById('swapTxt');
@@ -938,10 +977,14 @@ function updateAlgae(dt, robotX, robotZ){
       idleCount++;
       a.mesh.position.y = waterHeight(a.x,a.z,simTime)+0.03;
       a.mesh.rotation.y += dt*0.05;
+      if(a.growT < 1){   // 새로 생긴 녹조는 갑자기 튀어나오지 않고 서서히 자란다
+        a.growT = Math.min(1, a.growT + dt/0.8);
+        a.mesh.scale.setScalar(Math.max(0.001, a.baseR*(1 - Math.pow(1-a.growT, 3))));
+      }
       const dx=a.x-robotX, dz=a.z-robotZ;
       if(Math.hypot(dx,dz) > RECYCLE_DIST){
         const sp = randomAlgaeSpot();
-        a.x = sp.x; a.z = sp.z; a.baseR = sp.r; a.mesh.scale.setScalar(a.baseR);
+        a.x = sp.x; a.z = sp.z; a.baseR = sp.r; a.growT = 0; a.mesh.scale.setScalar(0.001);
         continue;
       }
       if(swapT < 0 && Math.sqrt(dx*dx+dz*dz) < SHELL_R + a.baseR*0.6){
@@ -971,7 +1014,8 @@ function updateAlgae(dt, robotX, robotZ){
         const spot = randomAlgaeSpot();
         a.x = spot.x; a.z = spot.z; a.baseR = spot.r;
         a.mesh.position.set(a.x, waterHeight(a.x,a.z,simTime)+0.03, a.z);
-        a.mesh.scale.setScalar(a.baseR);
+        a.growT = 0;
+        a.mesh.scale.setScalar(0.001);
         a.mesh.visible = true;
         a.shrinkT = 0;
         a.state = 'idle';
@@ -1281,6 +1325,8 @@ function frame(rawDt, render){
     camTarget.lerp(new THREE.Vector3(robotPos.x, 0, robotPos.z), Math.min(1, rawDt*3.5));
   }
   updateCamera();
+  mainCamera.updateMatrixWorld();
+  updateOffAim(targetAlgae);
 
   // ---- HUD ----
   if(!paused){
@@ -1293,6 +1339,9 @@ function frame(rawDt, render){
     capturedLabel.textContent = captured;
     loadLabel.textContent = Math.round(load*100) + '%';
     swapsLabel.textContent = swaps;
+    let inView = 0;
+    for(const a of algaeList) if(a.state==='idle' && onScreen(a.x, 0.15, a.z)) inView++;
+    viewLabel.textContent = inView;
     const canSwap = load >= 1 && swapT < 0;
     swapBtn.disabled = !canSwap;
     swapBtn.classList.toggle('ready', canSwap);
